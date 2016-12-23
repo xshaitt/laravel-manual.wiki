@@ -122,14 +122,79 @@ Route::get('where',function(){
 });
 ```
 # 注入原生表达式
+在部分sql语句下,使用laravel的内置方法去创建可能并不太方便,但laravel提供了raw方法,用于局部注入原生的sql语句,比如说创建这样的一个查询:
+查询出文章表的用户id和对应发表的文章数量,我们可以这样来写
+`$article_num = DB::table('articles')->select('user_id','count(*) as article_num')->groupBy('user_id')->get();`
+如果像上面那么去创建sql语句的话,那么一定会报错的,因为它生成的sql语句是这样的,laravel会自动的为count(*)加上\`\`,但我们表里面并没有count(*)这样的字段
+```
+select `user_id`, `count(*)` as `article_num` from `articles` group by `user_id`
+```
+那么在这样的情况下,我们使用raw注入一部分的参数更方便的点
+`$article_num = DB::table('articles')->select('user_id',DB::raw('count(*) as article_num'))->groupBy('user_id')->get();`
+上面代码最终生成的sql语句是这样的
+```
+select `user_id`, count(*) as article_num from `articles` group by `user_id`
+```
 # 结果约束
 ## 1.orderBy
+使用orderBy可以对查询到的结果集进行倒序或者顺序进行排序
+`$users = DB::table('users')->orderBy('id', 'DESC')->get();`
 ## 2.inRandomOrder
+inRandomOrder把结果集随机打乱
+`$user = DB::table('users')->inRandomOrder()->first();`
 ## 3.groupBy
+分组
+`$article_num = DB::table('articles')->groupBy('user_id')->get();`
 ## 4.having
+在获取到结果集之前,我们使用where条件来过滤我们不需要的记录,而在获取到结果集之后,我们必须使用having来过滤掉我们不需要的数据,常用的场景:
+`$article_num = DB::table('articles')->select(DB::raw('user_id,count(*) as article_num'))->having('article_num','>',2)->get();`
+因为article_num这样的一个字段是在获取到了结果集之后起的一个别名,那么在这样一个情况下,是无法通过where针对于此字段过滤的
 ## 5.havingRaw
-## 6.skip&amp;take
-# 子查询
+havingRaw自然就是以原生的表达式形式使用having
+`$article_num = DB::table('articles')->havingRaw('user_id <> 1')->get();`
+## 6.skip&amp;take以及offset&amp;limit
+`$users = DB::table('users')->orderBy('id', 'DESC')->skip(5)->take(3)->get();`
+从第5条记录开始,取3条记录
+`$users = DB::table('users')->orderBy('id', 'DESC')->offset(5)->limit(3)->get();`
+从第5条开始,取3条记录
+## 7.代码片段
+以上单独的例子,因为描述的原因,写的并不十分详细,下面是详细的代码片段
+```
+Route::get('order', function () {
+    $users = DB::table('users')->orderBy('id', 'DESC')->get();
+    //对结果集排序
+    $user = DB::table('users')->inRandomOrder()->first();
+    //打乱结果集
+    $article_num = DB::table('articles')->select(DB::raw('user_id,count(*) as article_num'))->groupBy('user_id')->get();
+    /**
+     * 分组,使用laravel内置的sql语句相关方法都会给字段和表名加上相对应的''与``但是如果count(*)被自动转化成`count(*)`的话就会找不到这个字段
+     * 所以使用DB的raw就是不使用laravel去处理sql语句,而上面语句的作用就是查出文章表的每个用户的id及他们发表的文章数目
+     */
+    $article_num = DB::table('articles')->select('user_id',DB::raw('count(*) as article_num'))->groupBy('user_id')->get();
+    //不查询发表1篇文章数的用户,因为articles表本身并没有article_num字段,而是通过重命名产生的字段,所有如果过滤值为1的情况使用where是会报错的,必须
+    //使用having
+    $article_num = DB::table('articles')->select(DB::raw('user_id,count(*) as article_num'))->groupBy('user_id')->havingRaw('article_num <> 1')->get();
+    //havingRaw的作用是通过传递原生的表达式来过滤结果集
+    $users = DB::table('users')->orderBy('id', 'DESC')->skip(5)->take(3)->get();
+    //从第5条记录开始,取3条记录
+    $users = DB::table('users')->orderBy('id', 'DESC')->offset(5)->limit(3)->get();
+    //从第5条开始,取3条记录
+    dump($article_num);
+});
+```
+# 条件子句
+有时候我们可能在某些条件为true的时候才会将条件子句应用到查询,举个例子:在值为真的时候为users表连接上articles表为假的时候连接上logs表
+```
+Route::get('when',function(){
+    $flag = false;
+    $users = DB::table('users')->when($flag,function ($query){
+        return $query->join('logs','logs.user_id','=','users.id');
+    },function ($query){
+        return $query->join('articles','articles.user_id','=','users.id');
+    })->get();
+    dump($users);
+});
+```
 # join
 # 增,删,改
 # 琐
